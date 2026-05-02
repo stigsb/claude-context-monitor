@@ -1,9 +1,9 @@
 version: 2
 
 builds:
-  - id: gsd-context-monitor
-    main: ./cmd/gsd-context-monitor
-    binary: gsd-context-monitor
+  - id: claude-context-monitor
+    main: ./cmd/claude-context-monitor
+    binary: claude-context-monitor
     ldflags:
       - -s -w -X main.version={{.Version}}
     goos:
@@ -14,9 +14,9 @@ builds:
       - amd64
       - arm64
 
-  - id: gsd-statusline
-    main: ./cmd/gsd-statusline
-    binary: gsd-statusline
+  - id: claude-statusline
+    main: ./cmd/claude-statusline
+    binary: claude-statusline
     ldflags:
       - -s -w -X main.version={{.Version}}
     goos:
@@ -30,8 +30,8 @@ builds:
 archives:
   - id: default
     ids:
-      - gsd-context-monitor
-      - gsd-statusline
+      - claude-context-monitor
+      - claude-statusline
     formats:
       - tar.gz
     format_overrides:
@@ -55,4 +55,4 @@ changelog:
 release:
   github:
     owner: stigsb
-    name: gsd-context-monitor
+    name: claude-context-monitor

@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Install gsd-context-monitor and gsd-statusline for Claude Code on Windows.
+    Install claude-context-monitor and claude-statusline for Claude Code on Windows.
 .DESCRIPTION
     Downloads the latest release, installs binaries, and configures Claude Code settings.
 .PARAMETER InstallDir
@@ -12,7 +12,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$Repo = 'stigsb/gsd-context-monitor'
+$Repo = 'stigsb/claude-context-monitor'
 $SettingsFile = "$env:USERPROFILE\.claude\settings.json"
 
 # Detect architecture
@@ -22,7 +22,7 @@ $Arch = switch ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitect
     default { Write-Error "Unsupported architecture: $_"; exit 1 }
 }
 
-Write-Host "Installing gsd-context-monitor for windows/${Arch}..."
+Write-Host "Installing claude-context-monitor for windows/${Arch}..."
 
 # Get latest release tag
 $Release = Invoke-RestMethod -Uri "https://api.github.com/repos/${Repo}/releases/latest"
@@ -31,7 +31,7 @@ $Version = $Tag -replace '^v', ''
 Write-Host "Latest release: ${Tag}"
 
 # Download and extract
-$ZipName = "gsd-context-monitor_${Version}_windows_${Arch}.zip"
+$ZipName = "claude-context-monitor_${Version}_windows_${Arch}.zip"
 $Url = "https://github.com/${Repo}/releases/download/${Tag}/${ZipName}"
 $TmpDir = Join-Path ([System.IO.Path]::GetTempPath()) ([System.IO.Path]::GetRandomFileName())
 New-Item -ItemType Directory -Path $TmpDir -Force | Out-Null
@@ -44,7 +44,7 @@ try {
 
     # Install binaries
     New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
-    foreach ($Bin in @('gsd-context-monitor.exe', 'gsd-statusline.exe')) {
+    foreach ($Bin in @('claude-context-monitor.exe', 'claude-statusline.exe')) {
         $Src = Join-Path $TmpDir $Bin
         if (Test-Path $Src) {
             Copy-Item -Path $Src -Destination (Join-Path $InstallDir $Bin) -Force
@@ -53,6 +53,15 @@ try {
     }
 } finally {
     Remove-Item -Path $TmpDir -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+# Migration: remove obsolete gsd-* binaries from prior installs
+foreach ($OldBin in @('gsd-context-monitor.exe', 'gsd-statusline.exe')) {
+    $OldPath = Join-Path $InstallDir $OldBin
+    if (Test-Path $OldPath) {
+        Remove-Item -Path $OldPath -Force
+        Write-Host "Removed obsolete binary $OldPath"
+    }
 }
 
 # Add to PATH if not already there
@@ -64,8 +73,8 @@ if ($UserPath -notlike "*$InstallDir*") {
 }
 
 # Configure Claude Code settings
-$MonitorPath = (Join-Path $InstallDir 'gsd-context-monitor.exe') -replace '\\', '/'
-$StatuslinePath = (Join-Path $InstallDir 'gsd-statusline.exe') -replace '\\', '/'
+$MonitorPath = (Join-Path $InstallDir 'claude-context-monitor.exe') -replace '\\', '/'
+$StatuslinePath = (Join-Path $InstallDir 'claude-statusline.exe') -replace '\\', '/'
 
 $SettingsDir = Split-Path $SettingsFile -Parent
 if (-not (Test-Path $SettingsDir)) {
@@ -86,11 +95,13 @@ if (-not $Settings.hooks.PSObject.Properties['PostToolUse']) {
     $Settings.hooks | Add-Member -NotePropertyName 'PostToolUse' -NotePropertyValue @()
 }
 
-# Check if hook already exists
+# Check if hook already exists (matches both new claude-* and legacy gsd-* names)
 $Existing = $false
+$Migrated = $false
 foreach ($Entry in $Settings.hooks.PostToolUse) {
     foreach ($H in $Entry.hooks) {
-        if ($H.command -like '*gsd-context-monitor*') {
+        if ($H.command -like '*claude-context-monitor*' -or $H.command -like '*gsd-context-monitor*') {
+            if ($H.command -like '*gsd-context-monitor*') { $Migrated = $true }
             $H.command = $MonitorPath
             $Existing = $true
         }
@@ -108,11 +119,17 @@ if (-not $Existing) {
     }
     $Settings.hooks.PostToolUse += $NewHook
     Write-Host "Added PostToolUse hook: $MonitorPath"
+} elseif ($Migrated) {
+    Write-Host "Migrated PostToolUse hook from gsd-context-monitor to $MonitorPath"
 } else {
-    Write-Host "PostToolUse hook already configured, updated path"
+    Write-Host "PostToolUse hook already configured, updated path to $MonitorPath"
 }
 
-# Set statusLine
+# Set statusLine (detect migration from gsd-statusline)
+$PrevStatusline = ''
+if ($Settings.PSObject.Properties['statusLine'] -and $Settings.statusLine.PSObject.Properties['command']) {
+    $PrevStatusline = [string]$Settings.statusLine.command
+}
 if ($Settings.PSObject.Properties['statusLine']) {
     $Settings.statusLine = [PSCustomObject]@{ type = 'command'; command = $StatuslinePath }
 } else {
@@ -121,7 +138,11 @@ if ($Settings.PSObject.Properties['statusLine']) {
         command = $StatuslinePath
     })
 }
-Write-Host "Set statusLine: $StatuslinePath"
+if ($PrevStatusline -like '*gsd-statusline*') {
+    Write-Host "Migrated statusLine from gsd-statusline to $StatuslinePath"
+} else {
+    Write-Host "Set statusLine: $StatuslinePath"
+}
 
 $Settings | ConvertTo-Json -Depth 10 | Set-Content $SettingsFile -Encoding UTF8
 Write-Host ""
