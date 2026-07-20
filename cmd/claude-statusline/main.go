@@ -126,14 +126,12 @@ func renderModel(data *stdinData) string {
 	return "Claude"
 }
 
-// renderLocation returns the git location segment: project name, optional
-// worktree path, and branch. Project is the basename of the remote URL
-// (github.com/foo/bar.git -> bar). Worktree is the current worktree path
-// relative to the main worktree dir (omitted when in the main worktree).
-// Branch is the current branch. When the worktree's last path element already
-// names the branch, the two are collapsed into a single name preceded by both
-// the branch and worktree symbols. Falls back to the directory basename
-// outside a git repo.
+// renderLocation returns the git location segment: project name, an optional
+// worktree indicator, and branch. Project is the basename of the remote URL
+// (github.com/foo/bar.git -> bar). The worktree indicator marks whether the
+// current directory is a linked worktree rather than the main one; its path
+// is not shown. Branch is the current branch. Falls back to the directory
+// basename outside a git repo.
 func renderLocation(data *stdinData) string {
 	dir, _ := os.Getwd()
 	if data.Workspace != nil && data.Workspace.CurrentDir != "" {
@@ -153,13 +151,9 @@ func renderLocation(data *stdinData) string {
 	branch := lines[2]
 
 	project := gitProject(dir, mainWorktree)
+	isWorktree := toplevel != mainWorktree
 
-	var worktree string
-	if rel, err := filepath.Rel(mainWorktree, toplevel); err == nil && rel != "." {
-		worktree = rel
-	}
-
-	return formatLocation(project, worktree, branch)
+	return formatLocation(project, isWorktree, branch)
 }
 
 // gitProject returns the project name: the basename of the remote URL with any
@@ -177,22 +171,20 @@ func gitProject(dir, mainWorktree string) string {
 	return filepath.Base(mainWorktree)
 }
 
-// formatLocation joins project, worktree, and branch into a display string.
-// A worktree is marked with the worktree symbol and the branch with the branch
-// symbol. When the worktree's last path element names the branch, both symbols
-// are shown together followed by the shared name once.
-func formatLocation(project, worktree, branch string) string {
+// formatLocation joins project, worktree indicator, and branch into a display
+// string. A linked worktree is marked with the worktree symbol; the branch is
+// marked with the branch symbol. Both symbols are shown together immediately
+// before the branch name when in a worktree.
+func formatLocation(project string, isWorktree bool, branch string) string {
 	out := project
 	hasBranch := branch != "" && branch != "HEAD"
 
-	if worktree != "" && hasBranch && filepath.Base(worktree) == branch {
-		return out + " " + branchSymbol + worktreeSymbol + " " + branch
-	}
-
-	if worktree != "" {
-		out += " " + worktreeSymbol + " " + worktree
-	}
-	if hasBranch {
+	switch {
+	case isWorktree && hasBranch:
+		out += " " + branchSymbol + worktreeSymbol + " " + branch
+	case isWorktree:
+		out += " " + worktreeSymbol
+	case hasBranch:
 		out += " " + branchSymbol + " " + branch
 	}
 	return out
